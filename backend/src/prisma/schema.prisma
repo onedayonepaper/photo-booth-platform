@@ -1,0 +1,212 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String   @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  users  User[]
+  stores Store[]
+
+  @@map("tenants")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  tenantId     String    @map("tenant_id")
+  email        String    @unique @db.VarChar(255)
+  passwordHash String    @map("password_hash") @db.VarChar(255)
+  role         String    @default("MERCHANT_ADMIN") @db.VarChar(20)
+  name         String?   @db.VarChar(100)
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@map("users")
+}
+
+model Store {
+  id        String   @id @default(cuid())
+  tenantId  String   @map("tenant_id")
+  name      String   @db.VarChar(100)
+  address   String?  @db.VarChar(500)
+  timezone  String   @default("Asia/Seoul") @db.VarChar(50)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant        Tenant          @relation(fields: [tenantId], references: [id])
+  kiosks        Kiosk[]
+  frames        Frame[]
+  pricingPolicy PricingPolicy?
+  sessions      Session[]
+
+  @@index([tenantId])
+  @@map("stores")
+}
+
+model Kiosk {
+  id             String    @id @default(cuid())
+  storeId        String    @map("store_id")
+  name           String    @db.VarChar(100)
+  locationNote   String?   @map("location_note") @db.VarChar(200)
+  kioskTokenHash String    @unique @map("kiosk_token_hash") @db.VarChar(255)
+  isActive       Boolean   @default(true) @map("is_active")
+  lastSeenAt     DateTime? @map("last_seen_at")
+  lastStatus     String?   @map("last_status") @db.VarChar(20)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  store      Store       @relation(fields: [storeId], references: [id])
+  sessions   Session[]
+  deviceLogs DeviceLog[]
+
+  @@index([storeId])
+  @@map("kiosks")
+}
+
+model Frame {
+  id            String   @id @default(cuid())
+  storeId       String   @map("store_id")
+  name          String   @db.VarChar(100)
+  version       Int      @default(1)
+  isActive      Boolean  @default(true) @map("is_active")
+  priceOverride Int?     @map("price_override")
+  overlayUrl    String   @map("overlay_url") @db.VarChar(500)
+  thumbnailUrl  String   @map("thumbnail_url") @db.VarChar(500)
+  metaJson      Json     @map("meta_json")
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  store    Store     @relation(fields: [storeId], references: [id])
+  sessions Session[]
+
+  @@index([storeId])
+  @@map("frames")
+}
+
+model PricingPolicy {
+  id                  String   @id @default(cuid())
+  storeId             String   @unique @map("store_id")
+  basePrice           Int      @default(4000) @map("base_price")
+  retakeLimit         Int      @default(1) @map("retake_limit")
+  downloadExpireHours Int      @default(24) @map("download_expire_hours")
+  sessionTimeoutSec   Int      @default(180) @map("session_timeout_sec")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@map("pricing_policies")
+}
+
+model Session {
+  id          String   @id @default(cuid())
+  kioskId     String   @map("kiosk_id")
+  storeId     String   @map("store_id")
+  frameId     String   @map("frame_id")
+  status      String   @default("CREATED") @db.VarChar(20)
+  amount      Int
+  retakeCount Int      @default(0) @map("retake_count")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  kiosk    Kiosk     @relation(fields: [kioskId], references: [id])
+  store    Store     @relation(fields: [storeId], references: [id])
+  frame    Frame     @relation(fields: [frameId], references: [id])
+  payment  Payment?
+  photos   Photo[]
+  render   Render?
+  download Download?
+
+  @@index([kioskId])
+  @@index([storeId])
+  @@index([createdAt(sort: Desc)])
+  @@map("sessions")
+}
+
+model Payment {
+  id           String    @id @default(cuid())
+  sessionId    String    @unique @map("session_id")
+  method       String?   @db.VarChar(20)
+  status       String    @default("PENDING") @db.VarChar(20)
+  amount       Int
+  providerTxId String?   @map("provider_tx_id") @db.VarChar(100)
+  paidAt       DateTime? @map("paid_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  session Session @relation(fields: [sessionId], references: [id])
+
+  @@map("payments")
+}
+
+model Photo {
+  id        String   @id @default(cuid())
+  sessionId String   @map("session_id")
+  idx       Int
+  imageUrl  String   @map("image_url") @db.VarChar(500)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  session Session @relation(fields: [sessionId], references: [id])
+
+  @@unique([sessionId, idx])
+  @@index([sessionId])
+  @@map("photos")
+}
+
+model Render {
+  id            String   @id @default(cuid())
+  sessionId     String   @unique @map("session_id")
+  finalImageUrl String   @map("final_image_url") @db.VarChar(500)
+  finalPdfUrl   String   @map("final_pdf_url") @db.VarChar(500)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  session Session @relation(fields: [sessionId], references: [id])
+
+  @@map("renders")
+}
+
+model Download {
+  id            String   @id @default(cuid())
+  sessionId     String   @unique @map("session_id")
+  token         String   @unique @db.VarChar(50)
+  expiresAt     DateTime @map("expires_at")
+  downloadCount Int      @default(0) @map("download_count")
+  maxDownloads  Int?     @map("max_downloads")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  session Session @relation(fields: [sessionId], references: [id])
+
+  @@index([expiresAt])
+  @@map("downloads")
+}
+
+model DeviceLog {
+  id        String   @id @default(cuid())
+  kioskId   String   @map("kiosk_id")
+  level     String   @default("INFO") @db.VarChar(10)
+  code      String?  @db.VarChar(50)
+  message   String
+  metaJson  Json?    @map("meta_json")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  kiosk Kiosk @relation(fields: [kioskId], references: [id])
+
+  @@index([kioskId])
+  @@index([createdAt(sort: Desc)])
+  @@map("device_logs")
+}
